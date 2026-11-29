@@ -45,16 +45,26 @@ requirements.txt
 pyproject.toml
 ```
 
-## Commercial Use
+## Commercial License & Pricing
 
-- Personal and internal use: free under the license
-- Commercial productization, SaaS hosting, or resale of derived systems: open an issue or contact for commercial terms
+| Tier | Price | Rights |
+|------|-------|--------|
+| **Open / Personal** | Free | Personal projects, internal evaluation, non-commercial use |
+| **Vesper Pro** | **$49 / month** | Full commercial use, SaaS hosting rights, priority support, early access to hosted runtime features |
 
-This repository is the first live product shipped under Vesper. The goal is a real foundation that can be used and monetized.
+### Buy Vesper Pro
+
+**Payment link (Stripe test mode):**  
+https://buy.stripe.com/test_bJe5kEcfQ9qJdB0dmv3Je00
+
+After purchase you will be redirected back to this repository. For production (live mode) links or annual plans, open an issue or contact the maintainer.
+
+This payment link is currently in **Stripe test mode**. Real charges require switching the Stripe account to live mode and regenerating the link.
 
 ## Status (2026-11-29)
 
 - Core protocol & schemas: implemented
 - Single-process orchestrator: working
 - Example agent team: included
-- Next: persistent memory, event bus, governance layer, hosted version
+- Commercial pricing + Stripe payment link: live (test mode)
+- Next: persistent memory, event bus, governance layer, hosted version, second product (Forge)
