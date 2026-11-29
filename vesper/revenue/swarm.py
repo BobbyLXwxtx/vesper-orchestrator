@@ -29,6 +29,12 @@ from .policies import (
     discount_approver,
     stage_may_auto,
 )
+from .persistence import SQLiteRevenueStore
+
+# Live Stripe payment links by approved product (real checkout — no simulation)
+PRODUCT_CHECKOUT_URLS: Dict[str, str] = {
+    "vesper_pro": "https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00",
+}
 
 
 class RevenueSwarm:
@@ -38,13 +44,17 @@ class RevenueSwarm:
         self,
         authority: Optional[DecisionAuthority] = None,
         bus: Optional[RevenueEventBus] = None,
+        store: Optional[SQLiteRevenueStore] = None,
+        db_path: Optional[str] = None,
     ) -> None:
         self.authority = authority or DecisionAuthority()
         self.bus = bus or RevenueEventBus()
+        self.store = store or (SQLiteRevenueStore(db_path) if db_path else None)
         self.accounts: Dict[str, Account] = {}
         self.contacts: Dict[str, Contact] = {}
         self.leads: Dict[str, Lead] = {}
         self.opportunities: Dict[str, Opportunity] = {}
+        self._product_by_opp: Dict[str, str] = {}
         self.authority.register_playbook(
             "outreach",
             "Use only approved templates, objections, messaging, and positioning.",
@@ -61,6 +71,37 @@ class RevenueSwarm:
             "contract",
             "Contracts may only use approved template set; no custom legal language.",
         )
+        if self.store:
+            self._load()
+
+    def _load(self) -> None:
+        assert self.store is not None
+        data = self.store.load_all()
+        self.accounts = data["accounts"]
+        self.contacts = data["contacts"]
+        self.leads = data["leads"]
+        self.opportunities = data["opportunities"]
+        self.bus.history = list(data["events"])
+
+    def _persist_account(self, account: Account) -> None:
+        self.accounts[account.account_id] = account
+        if self.store:
+            self.store.save_account(account)
+
+    def _persist_lead(self, lead: Lead) -> None:
+        self.leads[lead.lead_id] = lead
+        if self.store:
+            self.store.save_lead(lead)
+
+    def _persist_opp(self, opp: Opportunity) -> None:
+        self.opportunities[opp.opportunity_id] = opp
+        if self.store:
+            self.store.save_opportunity(opp)
+
+    def _emit(self, topic: str, payload: dict) -> None:
+        event = self.bus.publish(topic, payload)
+        if self.store:
+            self.store.save_event(event)
 
     def score_account(self, account: Account, signals: Optional[Dict[str, float]] = None) -> Account:
         signals = signals or {}
@@ -84,8 +125,8 @@ class RevenueSwarm:
             min(100.0, account.account_score * 0.85 + funding * 0.1),
             2,
         )
-        self.accounts[account.account_id] = account
-        self.bus.publish(
+        self._persist_account(account)
+        self._emit(
             "lead.scored",
             {
                 "account_id": account.account_id,
@@ -105,6 +146,8 @@ class RevenueSwarm:
         contact.influence_score = round(min(100.0, max(0.0, influence)), 2)
         contact.authority_level = authority
         self.contacts[contact.contact_id] = contact
+        if self.store:
+            self.store.save_contact(contact)
         return contact
 
     def gate(
@@ -158,8 +201,8 @@ class RevenueSwarm:
             confidence=gate.confidence,
             risk=gate.risk,
         )
-        self.leads[lead.lead_id] = lead
-        self.bus.publish(
+        self._persist_lead(lead)
+        self._emit(
             "lead.created",
             {
                 "lead_id": lead.lead_id,
@@ -196,13 +239,13 @@ class RevenueSwarm:
         )
         if result.status == "sql" and gate.auto:
             lead.status = "sql"
-            self.bus.publish(
+            self._emit(
                 "lead.qualified",
                 {"lead_id": lead.lead_id, "status": "sql", "score": score},
             )
         else:
             lead.status = result.status if result.status != "sql" else "sql_pending_review"
-        self.leads[lead.lead_id] = lead
+        self._persist_lead(lead)
         return result
 
     def create_opportunity(
@@ -232,8 +275,9 @@ class RevenueSwarm:
             win_probability=max(0.0, 100.0 - gate.risk),
             risk=gate.risk,
         )
-        self.opportunities[opp.opportunity_id] = opp
-        self.bus.publish(
+        self._product_by_opp[opp.opportunity_id] = product
+        self._persist_opp(opp)
+        self._emit(
             "opportunity.created",
             {
                 "opportunity_id": opp.opportunity_id,
@@ -271,24 +315,24 @@ class RevenueSwarm:
         }
         if gate.auto:
             opportunity.stage = DealStage.proposal
-            self.bus.publish("proposal.generated", payload)
+            self._emit("proposal.generated", payload)
         else:
             payload["status"] = "held_for_review"
-        self.opportunities[opportunity.opportunity_id] = opportunity
+        self._persist_opp(opportunity)
         return payload
 
     def request_discount(self, opportunity: Opportunity, discount_pct: float) -> Dict[str, Any]:
         approver = discount_approver(discount_pct)
         auto = approver == "auto"
         opportunity.discount_pct = discount_pct
-        self.opportunities[opportunity.opportunity_id] = opportunity
+        self._persist_opp(opportunity)
         payload = {
             "opportunity_id": opportunity.opportunity_id,
             "discount_pct": discount_pct,
             "approver": approver,
             "auto": auto,
         }
-        self.bus.publish("discount.requested", payload)
+        self._emit("discount.requested", payload)
         return payload
 
     def assess_deal_risk(
@@ -325,7 +369,7 @@ class RevenueSwarm:
         )
         opportunity.risk = total
         opportunity.win_probability = win
-        self.opportunities[opportunity.opportunity_id] = opportunity
+        self._persist_opp(opportunity)
         return risk
 
     def generate_contract(
@@ -353,23 +397,33 @@ class RevenueSwarm:
             "recommendation": gate.recommendation,
         }
         if gate.auto:
-            self.bus.publish("contract.generated", payload)
+            self._emit("contract.generated", payload)
         else:
             payload["status"] = "requires_approval"
         return payload
 
-    def close_won(self, opportunity: Opportunity) -> Opportunity:
+    def close_won(self, opportunity: Opportunity) -> Dict[str, Any]:
+        """Mark closed-won and return live checkout URL when product has one."""
         opportunity.stage = DealStage.closed_won
-        self.opportunities[opportunity.opportunity_id] = opportunity
-        self.bus.publish(
+        self._persist_opp(opportunity)
+        product = self._product_by_opp.get(opportunity.opportunity_id, "vesper_pro")
+        checkout_url = PRODUCT_CHECKOUT_URLS.get(product)
+        self._emit(
             "deal.closed",
             {
                 "opportunity_id": opportunity.opportunity_id,
                 "amount_cents": opportunity.amount_cents,
                 "outcome": "won",
+                "product": product,
+                "checkout_url": checkout_url,
             },
         )
-        return opportunity
+        return {
+            "opportunity": opportunity.model_dump(mode="json"),
+            "product": product,
+            "checkout_url": checkout_url,
+            "note": "Complete live Stripe checkout to realize revenue; no simulated payments.",
+        }
 
     def metrics(self) -> Dict[str, Any]:
         stages: Dict[str, int] = {}
@@ -383,4 +437,5 @@ class RevenueSwarm:
             "events": len(self.bus.history),
             "pipeline_by_stage": stages,
             "sql_leads": sum(1 for l in self.leads.values() if l.status == "sql"),
+            "persistent": self.store is not None,
         }
