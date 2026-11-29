@@ -52,19 +52,18 @@ pyproject.toml
 | **Open / Personal** | Free | Personal projects, internal evaluation, non-commercial use |
 | **Vesper Pro** | **$49 / month** | Full commercial use, SaaS hosting rights, priority support, early access to hosted runtime features |
 
-### Buy Vesper Pro
+### Buy Vesper Pro (Live)
 
-**Payment link (Stripe test mode):**  
-https://buy.stripe.com/test_bJe5kEcfQ9qJdB0dmv3Je00
+**Stripe Payment Link (live mode):**  
+https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00
 
-After purchase you will be redirected back to this repository. For production (live mode) links or annual plans, open an issue or contact the maintainer.
-
-This payment link is currently in **Stripe test mode**. Real charges require switching the Stripe account to live mode and regenerating the link.
+Real charges are enabled. After purchase you are redirected to this repository.
 
 ## Status (2026-11-29)
 
 - Core protocol & schemas: implemented
 - Single-process orchestrator: working
 - Example agent team: included
-- Commercial pricing + Stripe payment link: live (test mode)
-- Next: persistent memory, event bus, governance layer, hosted version, second product (Forge)
+- Commercial pricing + **live** Stripe payment link: active
+- Second product (Forge) initialized
+- Next: landing page, Forge bond/reputation data model, Autonomous Engineering Swarm integration
