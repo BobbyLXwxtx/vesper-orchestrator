@@ -27,7 +27,7 @@ try:
 except ImportError:
     forge = None
 
-app = FastAPI(title="Vesper + Forge + Revenue API", version="0.3.0")
+app = FastAPI(title="Vesper + Forge + Revenue API", version="0.4.0")
 
 authority = DecisionAuthority()
 authority.set_objectives(["Generate revenue", "Minimize risk", "Ship fast"])
@@ -35,7 +35,7 @@ orch = Orchestrator()
 for agent in build_strategy_team(LLM()):
     orch.register(agent)
 runtime = Runtime(orch, decision_authority=authority)
-revenue = RevenueSwarm(authority=authority)
+revenue = RevenueSwarm(authority=authority, db_path="revenue_api.db")
 
 
 class RunRequest(BaseModel):
@@ -99,7 +99,6 @@ def root():
 
 @app.post("/score")
 def score_objective(req: ScoreRequest):
-    """Score an objective without running agents."""
     context = {"tags": req.tags} if req.tags else None
     decision = authority.resolve(req.objective, context)
     return decision.model_dump(mode="json")
@@ -146,6 +145,16 @@ def revenue_metrics():
 @app.get("/revenue/events")
 def revenue_events(limit: int = 50):
     return [e.model_dump(mode="json") for e in revenue.bus.history[-limit:]]
+
+
+@app.get("/revenue/leads")
+def list_leads():
+    return [l.model_dump(mode="json") for l in revenue.leads.values()]
+
+
+@app.get("/revenue/opportunities")
+def list_opportunities():
+    return [o.model_dump(mode="json") for o in revenue.opportunities.values()]
 
 
 @app.post("/revenue/leads")
@@ -219,5 +228,4 @@ def close_opportunity(opportunity_id: str):
     opp = revenue.opportunities.get(opportunity_id)
     if not opp:
         raise HTTPException(404, "opportunity not found")
-    closed = revenue.close_won(opp)
-    return closed.model_dump(mode="json")
+    return revenue.close_won(opp)
