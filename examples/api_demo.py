@@ -1,5 +1,5 @@
 """
-Thin FastAPI surface that exposes Vesper Runtime + Forge.
+Thin FastAPI surface that exposes Vesper Runtime + Forge + Revenue Swarm.
 
 Run:
   pip install fastapi uvicorn
@@ -8,14 +8,17 @@ Run:
 
 from __future__ import annotations
 
+from typing import Dict, Optional
+
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from vesper.decision import DecisionAuthority
 from vesper.examples.strategy_team import build_strategy_team
 from vesper.llm import LLM
 from vesper.orchestrator import Orchestrator
 from vesper.runtime import Runtime
+from vesper.revenue import Account, QualificationFramework, RevenueSwarm
 
 try:
     from forge import SQLiteForgeService
@@ -24,7 +27,7 @@ try:
 except ImportError:
     forge = None
 
-app = FastAPI(title="Vesper + Forge API", version="0.2.0")
+app = FastAPI(title="Vesper + Forge + Revenue API", version="0.3.0")
 
 authority = DecisionAuthority()
 authority.set_objectives(["Generate revenue", "Minimize risk", "Ship fast"])
@@ -32,6 +35,7 @@ orch = Orchestrator()
 for agent in build_strategy_team(LLM()):
     orch.register(agent)
 runtime = Runtime(orch, decision_authority=authority)
+revenue = RevenueSwarm(authority=authority)
 
 
 class RunRequest(BaseModel):
@@ -50,13 +54,46 @@ class ScoreRequest(BaseModel):
     tags: list[str] = []
 
 
+class LeadRequest(BaseModel):
+    name: str
+    industry: str = ""
+    company_size: Optional[int] = None
+    source: str = "api"
+    signals: Dict[str, float] = Field(default_factory=dict)
+
+
+class QualifyRequest(BaseModel):
+    lead_id: str
+    budget: bool = False
+    score: float = 70.0
+    timeline_days: Optional[int] = None
+    framework: str = "bant"
+
+
+class OpportunityRequest(BaseModel):
+    lead_id: str
+    amount_cents: int = 4900
+    product: str = "vesper_pro"
+
+
+class ProposalRequest(BaseModel):
+    opportunity_id: str
+    template_id: str = "std_proposal_v1"
+
+
+class DiscountRequest(BaseModel):
+    opportunity_id: str
+    discount_pct: float
+
+
 @app.get("/")
 def root():
     return {
-        "service": "Vesper + Forge",
+        "service": "Vesper + Forge + Revenue",
         "agents": orch.list_agents(),
         "forge_available": forge is not None,
         "decision_engine": "confidence_risk_threshold_v1",
+        "revenue": revenue.metrics(),
     }
 
 
@@ -92,10 +129,95 @@ def get_risk(agent_id: str):
     if not forge:
         raise HTTPException(503, "Forge not available")
     return forge.compute_risk_score(agent_id).model_dump()
-\n
+
 
 @app.get("/forge/assumptions")
 def list_assumptions(limit: int = 20):
     if not forge:
         raise HTTPException(503, "Forge not available")
     return [a.model_dump() for a in forge.list_assumptions(limit=limit)]
+
+
+@app.get("/revenue/metrics")
+def revenue_metrics():
+    return revenue.metrics()
+
+
+@app.get("/revenue/events")
+def revenue_events(limit: int = 50):
+    return [e.model_dump(mode="json") for e in revenue.bus.history[-limit:]]
+
+
+@app.post("/revenue/leads")
+def create_lead(req: LeadRequest):
+    account = Account(
+        name=req.name,
+        industry=req.industry,
+        company_size=req.company_size,
+    )
+    lead = revenue.create_lead(account, source=req.source, signals=req.signals or None)
+    return lead.model_dump(mode="json")
+
+
+@app.post("/revenue/qualify")
+def qualify_lead(req: QualifyRequest):
+    lead = revenue.leads.get(req.lead_id)
+    if not lead:
+        raise HTTPException(404, "lead not found")
+    try:
+        framework = QualificationFramework(req.framework)
+    except ValueError:
+        framework = QualificationFramework.bant
+    result = revenue.qualify(
+        lead,
+        framework=framework,
+        budget=req.budget,
+        score=req.score,
+        timeline_days=req.timeline_days,
+    )
+    return {
+        "qualification": result.model_dump(mode="json"),
+        "lead": revenue.leads[req.lead_id].model_dump(mode="json"),
+    }
+
+
+@app.post("/revenue/opportunities")
+def create_opportunity(req: OpportunityRequest):
+    lead = revenue.leads.get(req.lead_id)
+    if not lead:
+        raise HTTPException(404, "lead not found")
+    try:
+        opp = revenue.create_opportunity(
+            lead, amount_cents=req.amount_cents, product=req.product
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return opp.model_dump(mode="json")
+
+
+@app.post("/revenue/proposals")
+def generate_proposal(req: ProposalRequest):
+    opp = revenue.opportunities.get(req.opportunity_id)
+    if not opp:
+        raise HTTPException(404, "opportunity not found")
+    try:
+        return revenue.generate_proposal(opp, template_id=req.template_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/revenue/discounts")
+def request_discount(req: DiscountRequest):
+    opp = revenue.opportunities.get(req.opportunity_id)
+    if not opp:
+        raise HTTPException(404, "opportunity not found")
+    return revenue.request_discount(opp, req.discount_pct)
+
+
+@app.post("/revenue/opportunities/{opportunity_id}/close")
+def close_opportunity(opportunity_id: str):
+    opp = revenue.opportunities.get(opportunity_id)
+    if not opp:
+        raise HTTPException(404, "opportunity not found")
+    closed = revenue.close_won(opp)
+    return closed.model_dump(mode="json")
