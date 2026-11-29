@@ -1,7 +1,7 @@
-from vesper.decision import (
-    DecisionAuthority,
-    DecisionLevel,
-    Recommendation,
+from vesper.decision import DecisionAuthority, DecisionLevel, Recommendation
+from vesper.scoring import (
+    apply_confidence_penalties,
+    apply_risk_adjustments,
 )
 
 
@@ -43,6 +43,7 @@ def test_wire_transfer_escalates():
     assert d.recommendation in (Recommendation.escalate, Recommendation.reject)
     assert d.risk >= 50
     assert not a.may_auto_execute(d)
+    assert "financial_transactions" in d.risk_breakdown.applied_adjustments
 
 
 def test_ordinary_docs_work_is_low_risk():
@@ -65,4 +66,38 @@ def test_confidence_breakdown_weights_present():
     assert d.confidence_breakdown is not None
     assert d.confidence_breakdown.total == d.confidence
     assert d.risk_breakdown is not None
-    assert d.assumptions  # default_safe logs assumption
+    assert d.assumptions
+    assert "no_historical_similarity" in d.confidence_breakdown.applied_penalties
+
+
+def test_context_flags_apply_confidence_penalties():
+    total, applied = apply_confidence_penalties(
+        "Ship the feature",
+        {"missing_tests": True, "failed_validation": True},
+        level=DecisionLevel.approved_standards,
+    )
+    assert total == 45.0  # 15 + 30
+    assert "missing_tests" in applied
+    assert "failed_validation" in applied
+    assert "no_historical_similarity" not in applied
+
+
+def test_phrase_and_flag_risk_adjustments_stack():
+    total, applied = apply_risk_adjustments(
+        "Deploy auth oauth change to production",
+        {"pii_access": True},
+    )
+    assert "authentication_systems" in applied
+    assert "production_systems" in applied
+    assert "pii_access" in applied
+    assert total >= 20 + 35 + 20
+
+
+def test_missing_tests_phrase_lowers_confidence_vs_clean():
+    a = DecisionAuthority()
+    a.register_standard("feature", "Ship via standard feature path.")
+    clean = a.resolve("Ship the feature")
+    dirty = a.resolve("Ship the feature without tests and missing documentation")
+    assert dirty.confidence < clean.confidence
+    assert "missing_tests" in dirty.confidence_breakdown.applied_penalties
+    assert "missing_documentation" in dirty.confidence_breakdown.applied_penalties
