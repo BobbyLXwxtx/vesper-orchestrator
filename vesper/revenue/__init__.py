@@ -18,7 +18,8 @@ from .policies import (
     discount_approver,
     stage_may_auto,
 )
-from .swarm import RevenueSwarm
+from .persistence import SQLiteRevenueStore
+from .swarm import PRODUCT_CHECKOUT_URLS, RevenueSwarm
 
 __all__ = [
     "Account",
@@ -36,4 +37,6 @@ __all__ = [
     "discount_approver",
     "stage_may_auto",
     "RevenueSwarm",
+    "PRODUCT_CHECKOUT_URLS",
+    "SQLiteRevenueStore",
 ]
