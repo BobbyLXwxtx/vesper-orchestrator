@@ -7,26 +7,25 @@ Run:
 """
 
 from __future__ import annotations
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from vesper.orchestrator import Orchestrator
-from vesper.runtime import Runtime
 from vesper.decision import DecisionAuthority
 from vesper.examples.strategy_team import build_strategy_team
 from vesper.llm import LLM
+from vesper.orchestrator import Orchestrator
+from vesper.runtime import Runtime
 
 try:
     from forge import SQLiteForgeService
+
     forge = SQLiteForgeService(db_path="forge_api.db")
 except ImportError:
     forge = None
 
-app = FastAPI(title="Vesper + Forge API", version="0.1.0")
+app = FastAPI(title="Vesper + Forge API", version="0.2.0")
 
-# Shared runtime
 authority = DecisionAuthority()
 authority.set_objectives(["Generate revenue", "Minimize risk", "Ship fast"])
 orch = Orchestrator()
@@ -37,6 +36,7 @@ runtime = Runtime(orch, decision_authority=authority)
 
 class RunRequest(BaseModel):
     objective: str
+    tags: list[str] = []
 
 
 class BondRequest(BaseModel):
@@ -45,18 +45,33 @@ class BondRequest(BaseModel):
     purpose: str = "Performance guarantee"
 
 
+class ScoreRequest(BaseModel):
+    objective: str
+    tags: list[str] = []
+
+
 @app.get("/")
 def root():
     return {
         "service": "Vesper + Forge",
         "agents": orch.list_agents(),
         "forge_available": forge is not None,
+        "decision_engine": "confidence_risk_threshold_v1",
     }
+
+
+@app.post("/score")
+def score_objective(req: ScoreRequest):
+    """Score an objective without running agents."""
+    context = {"tags": req.tags} if req.tags else None
+    decision = authority.resolve(req.objective, context)
+    return decision.model_dump(mode="json")
 
 
 @app.post("/run")
 def run_objective(req: RunRequest):
-    results = runtime.run_objective(req.objective)
+    context = {"tags": req.tags} if req.tags else None
+    results = runtime.run_objective(req.objective, context)
     return {"results": results}
 
 
@@ -77,7 +92,7 @@ def get_risk(agent_id: str):
     if not forge:
         raise HTTPException(503, "Forge not available")
     return forge.compute_risk_score(agent_id).model_dump()
-
+\n
 
 @app.get("/forge/assumptions")
 def list_assumptions(limit: int = 20):

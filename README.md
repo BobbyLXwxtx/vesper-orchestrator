@@ -10,7 +10,8 @@ This is a live, runnable MVP. Not a simulation.
 - Accepts high-level objectives
 - Routes work using the standard message schema
 - Runs the Observe → Analyze → Plan → Execute → Verify → Report loop
-- **Decision Authority Framework** – agents never pause for questions; missing info is resolved via standards, ADRs, precedent, playbooks, policies, objectives, or safe defaults, with every assumption logged
+- **Decision Authority + Confidence & Risk Threshold Engine** – every objective is scored (confidence, risk, impact, cost, policy) and routed through the autonomous execution matrix: execute / validate / consensus / executive_review / escalate / reject
+- Agents only auto-run on `execute` or `validate`; everything else returns a review package
 - Produces structured outputs with confidence scores, recommendations, and audit-friendly logs
 
 ## Quick Start
@@ -33,6 +34,10 @@ python examples/combined_demo.py
 # Thin FastAPI surface
 pip install fastapi uvicorn
 uvicorn examples.api_demo:app --reload
+
+# Score only (no agents)
+curl -X POST http://127.0.0.1:8000/score -H 'Content-Type: application/json' \
+  -d '{"objective":"Update dashboard logging docs"}'
 ```
 
 ## Project Structure
@@ -43,14 +48,16 @@ vesper/
   schema.py
   agent.py
   orchestrator.py
-  runtime.py         # now wired to DecisionAuthority
-  decision.py        # Decision Authority + Assumption Registry
+  runtime.py         # gates on recommendation matrix
+  decision.py        # hierarchy + confidence/risk threshold engine
   llm.py
   examples/
     strategy_team.py
 examples/
-  combined_demo.py   # Orchestrator + Forge together
-  api_demo.py        # FastAPI surface
+  combined_demo.py
+  api_demo.py
+tests/
+  test_decision.py
 ```
 
 ## Commercial License & Pricing
@@ -68,8 +75,17 @@ https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00
 ## Status (2026-11-29)
 
 - Core protocol & schemas: implemented
-- Decision Authority Framework (never pause): live
+- Confidence & Risk Threshold Engine (execution matrix): live
+- Decision Authority 7-level hierarchy: live
 - Single-process orchestrator: working
 - Combined CLI + FastAPI demos with Forge: live
 - Commercial pricing + **live** Stripe payment link: active
+- Public site: https://bobbylxwxtx.github.io/vesper-landing/
 - Forge (bonds, reputation, SQLite persistence): live in sibling repo
+
+## Tests
+
+```bash
+pip install pytest
+PYTHONPATH=. pytest
+```
