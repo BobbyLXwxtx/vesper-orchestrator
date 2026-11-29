@@ -10,6 +10,7 @@ This is a live, runnable MVP. Not a simulation.
 - Accepts high-level objectives
 - Routes work using the standard message schema
 - Runs the Observe → Analyze → Plan → Execute → Verify → Report loop
+- **Decision Authority Framework** – agents never pause for questions; missing info is resolved via standards, ADRs, precedent, playbooks, policies, objectives, or safe defaults, with every assumption logged
 - Produces structured outputs with confidence scores, recommendations, and audit-friendly logs
 
 ## Quick Start
@@ -21,11 +22,17 @@ python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-# Set your OpenAI-compatible API key
 export OPENAI_API_KEY=sk-...
 
-# Run the example multi-agent team
+# Basic run
 python -m vesper.cli run --objective "Research the top 3 underserved B2B SaaS niches in 2026 and propose one minimal viable product for each"
+
+# Combined demo with Forge (bonds + reputation)
+python examples/combined_demo.py
+
+# Thin FastAPI surface
+pip install fastapi uvicorn
+uvicorn examples.api_demo:app --reload
 ```
 
 ## Project Structure
@@ -33,16 +40,17 @@ python -m vesper.cli run --objective "Research the top 3 underserved B2B SaaS ni
 ```
 vesper/
   __init__.py
-  schema.py          # Agent message, task, and decision schemas
-  agent.py           # Base Agent class
-  orchestrator.py    # Task routing and coordination
-  runtime.py         # Core execution loop
-  llm.py             # LLM interface (OpenAI-compatible)
+  schema.py
+  agent.py
+  orchestrator.py
+  runtime.py         # now wired to DecisionAuthority
+  decision.py        # Decision Authority + Assumption Registry
+  llm.py
   examples/
-    strategy_team.py # Working multi-agent example
-cli.py
-requirements.txt
-pyproject.toml
+    strategy_team.py
+examples/
+  combined_demo.py   # Orchestrator + Forge together
+  api_demo.py        # FastAPI surface
 ```
 
 ## Commercial License & Pricing
@@ -57,13 +65,11 @@ pyproject.toml
 **Stripe Payment Link (live mode):**  
 https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00
 
-Real charges are enabled. After purchase you are redirected to this repository.
-
 ## Status (2026-11-29)
 
 - Core protocol & schemas: implemented
+- Decision Authority Framework (never pause): live
 - Single-process orchestrator: working
-- Example agent team: included
+- Combined CLI + FastAPI demos with Forge: live
 - Commercial pricing + **live** Stripe payment link: active
-- Second product (Forge) initialized
-- Next: landing page, Forge bond/reputation data model, Autonomous Engineering Swarm integration
+- Forge (bonds, reputation, SQLite persistence): live in sibling repo
