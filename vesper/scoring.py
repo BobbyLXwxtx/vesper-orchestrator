@@ -1,10 +1,10 @@
-"""Scoring models and labels for the Decision Authority threshold engine."""
+"""Scoring models, labels, and dynamic penalty/adjustment rules."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -62,22 +62,102 @@ ESCALATION_PHRASES = {
     "architecture_deadlock": ("architecture deadlock", "conflicting adr"),
 }
 
-RISK_KEYWORDS: List[Tuple[tuple, float]] = [
-    (("production", "prod deploy", "prod release"), 20),
-    (("customer data", "user data"), 15),
-    (("pii", "personal data", "ssn"), 20),
-    (("payment", "stripe", "invoice charge", "payroll"), 30),
-    (("auth", "authentication", "oauth", "identity"), 35),
-    (("security control", "firewall", "iam policy"), 30),
-    (("external api", "third-party", "webhook"), 10),
+
+CONFIDENCE_PENALTY_RULES: List[Dict[str, Any]] = [
+    {
+        "id": "missing_requirements",
+        "amount": 10.0,
+        "phrases": ("missing requirement", "tbd", "unknown requirement", "requirements unclear"),
+        "context_flags": ("missing_requirements",),
+    },
+    {
+        "id": "missing_tests",
+        "amount": 15.0,
+        "phrases": ("no test", "without tests", "untested", "missing tests"),
+        "context_flags": ("missing_tests",),
+    },
+    {
+        "id": "missing_documentation",
+        "amount": 5.0,
+        "phrases": ("no docs", "undocumented", "missing documentation"),
+        "context_flags": ("missing_documentation",),
+    },
+    {
+        "id": "new_domain_logic",
+        "amount": 10.0,
+        "phrases": ("new domain", "first time", "novel logic", "unfamiliar domain"),
+        "context_flags": ("new_domain_logic",),
+    },
+    {
+        "id": "high_complexity",
+        "amount": 15.0,
+        "phrases": ("complex", "high complexity", "rewrite", "multi-system"),
+        "context_flags": ("high_complexity",),
+    },
+    {
+        "id": "failed_validation",
+        "amount": 30.0,
+        "phrases": ("failed validation", "validation failed", "tests failed"),
+        "context_flags": ("failed_validation",),
+    },
 ]
 
+RISK_ADJUSTMENT_RULES: List[Dict[str, Any]] = [
+    {
+        "id": "production_systems",
+        "amount": 20.0,
+        "phrases": ("production", "prod deploy", "prod release", "prod environment"),
+        "context_flags": ("production_systems",),
+    },
+    {
+        "id": "customer_data",
+        "amount": 15.0,
+        "phrases": ("customer data", "user data", "customer records"),
+        "context_flags": ("customer_data",),
+    },
+    {
+        "id": "pii_access",
+        "amount": 20.0,
+        "phrases": ("pii", "personal data", "ssn", "personally identifiable"),
+        "context_flags": ("pii_access",),
+    },
+    {
+        "id": "financial_transactions",
+        "amount": 25.0,
+        "phrases": ("financial transaction", "wire transfer", "move funds", "ledger transfer"),
+        "context_flags": ("financial_transactions",),
+    },
+    {
+        "id": "security_controls",
+        "amount": 30.0,
+        "phrases": ("security control", "firewall", "iam policy", "security policy"),
+        "context_flags": ("security_controls",),
+    },
+    {
+        "id": "external_integrations",
+        "amount": 10.0,
+        "phrases": ("external api", "third-party", "webhook", "external integration"),
+        "context_flags": ("external_integrations",),
+    },
+    {
+        "id": "payment_systems",
+        "amount": 30.0,
+        "phrases": ("payment", "stripe", "invoice charge", "payroll", "payment system"),
+        "context_flags": ("payment_systems",),
+    },
+    {
+        "id": "authentication_systems",
+        "amount": 35.0,
+        "phrases": ("auth", "authentication", "oauth", "identity", "sso"),
+        "context_flags": ("authentication_systems",),
+    },
+]
+
+RISK_KEYWORDS: List[Tuple[tuple, float]] = [
+    (tuple(r["phrases"]), r["amount"]) for r in RISK_ADJUSTMENT_RULES
+]
 CONFIDENCE_PENALTIES: List[Tuple[tuple, float]] = [
-    (("missing requirement", "tbd", "unknown"), 10),
-    (("no test", "without tests", "untested"), 15),
-    (("no docs", "undocumented"), 5),
-    (("new domain", "first time"), 10),
-    (("complex", "high complexity", "rewrite"), 15),
+    (tuple(r["phrases"]), r["amount"]) for r in CONFIDENCE_PENALTY_RULES
 ]
 
 
@@ -99,6 +179,7 @@ class ConfidenceBreakdown(BaseModel):
     validation_success: float
     agent_agreement: float
     penalties: float = 0.0
+    applied_penalties: List[str] = Field(default_factory=list)
     total: float
 
 
@@ -110,6 +191,7 @@ class RiskBreakdown(BaseModel):
     compliance: float
     reputational: float
     adjustments: float = 0.0
+    applied_adjustments: List[str] = Field(default_factory=list)
     total: float
 
 
@@ -171,3 +253,92 @@ def risk_level_label(score: float) -> str:
     if score <= 75:
         return "high"
     return "critical"
+
+
+def _truthy_flag(context: Dict[str, Any], key: str) -> bool:
+    val = context.get(key)
+    if val is True:
+        return True
+    if isinstance(val, (int, float)) and val != 0:
+        return True
+    if isinstance(val, str) and val.lower() in {"1", "true", "yes"}:
+        return True
+    return False
+
+
+def apply_confidence_penalties(
+    objective: str,
+    context: Optional[Dict[str, Any]] = None,
+    *,
+    level: Optional[DecisionLevel] = None,
+) -> Tuple[float, List[str]]:
+    """Return (total_penalty, applied_rule_ids) for dynamic confidence adjustments."""
+    context = context or {}
+    text = objective.lower()
+    total = 0.0
+    applied: List[str] = []
+
+    for rule in CONFIDENCE_PENALTY_RULES:
+        hit = any(p in text for p in rule["phrases"])
+        hit = hit or any(_truthy_flag(context, f) for f in rule["context_flags"])
+        if hit:
+            total += float(rule["amount"])
+            applied.append(rule["id"])
+
+    quiet = any(
+        q in text
+        for q in ("docs", "documentation", "unit test", "logging", "dashboard", "readme", "typo")
+    )
+    if (
+        level == DecisionLevel.default_safe
+        and not quiet
+        and "no_historical_similarity" not in applied
+    ):
+        total += 20.0
+        applied.append("no_historical_similarity")
+
+    if "confidence_penalty" in context:
+        extra = float(context["confidence_penalty"])
+        if extra > 0:
+            total += extra
+            applied.append("context_confidence_penalty")
+
+    return round(total, 2), applied
+
+
+def apply_risk_adjustments(
+    objective: str,
+    context: Optional[Dict[str, Any]] = None,
+    tags: Optional[Sequence[str]] = None,
+) -> Tuple[float, List[str]]:
+    """Return (total_adjustment, applied_rule_ids) for dynamic risk increases."""
+    context = context or {}
+    tags = list(tags or [])
+    text = objective.lower()
+    total = 0.0
+    applied: List[str] = []
+
+    for rule in RISK_ADJUSTMENT_RULES:
+        hit = any(p in text for p in rule["phrases"])
+        hit = hit or any(_truthy_flag(context, f) for f in rule["context_flags"])
+        if hit:
+            total += float(rule["amount"])
+            applied.append(rule["id"])
+
+    tag_map = {
+        "financial": ("financial_transactions", 25.0),
+        "security": ("security_controls", 30.0),
+        "data_loss": ("production_systems", 20.0),
+    }
+    for tag, (rule_id, amount) in tag_map.items():
+        if tag in tags and rule_id not in applied:
+            total += amount
+            applied.append(rule_id)
+
+    if "risk_adjustment" in context:
+        extra = float(context["risk_adjustment"])
+        if extra != 0:
+            total += extra
+            applied.append("context_risk_adjustment")
+
+    return round(total, 2), applied
