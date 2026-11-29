@@ -1,29 +1,40 @@
-"""Core autonomous execution loop."""
+"""Core autonomous execution loop with Decision Authority (never pause for questions)."""
 
 from __future__ import annotations
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 from rich.console import Console
 from rich.panel import Panel
 
 from .orchestrator import Orchestrator
 from .schema import Task, Priority, TaskStatus
-from .agent import Agent
+from .decision import DecisionAuthority
 
 console = Console()
 
 
 class Runtime:
-    def __init__(self, orchestrator: Orchestrator):
+    def __init__(self, orchestrator: Orchestrator, decision_authority: Optional[DecisionAuthority] = None):
         self.orchestrator = orchestrator
+        self.decision = decision_authority or DecisionAuthority()
 
     def run_objective(self, objective: str, context: Dict[str, Any] | None = None) -> List[Dict]:
-        """Run a full multi-step cycle on a high-level objective."""
+        """Run a full multi-step cycle. Missing information is resolved via DecisionAuthority."""
         console.print(Panel(f"[bold]Objective[/bold]\n{objective}", title="Vesper Runtime"))
 
-        # For MVP we run a simple sequential pipeline using all registered agents
+        # Resolve any ambiguity before agents run
+        decision = self.decision.resolve(objective, context)
+        console.print(
+            f"[dim]Decision level: {decision.level_used.value} | "
+            f"confidence={decision.confidence:.2f} | risk={decision.risk_score:.1f}[/dim]"
+        )
+        if decision.assumptions:
+            console.print(f"[yellow]Assumptions logged: {', '.join(decision.assumptions)}[/yellow]")
+
         results = []
         current_context = context or {}
+        current_context["resolved_decision"] = decision.chosen_path
+        current_context["decision_level"] = decision.level_used.value
 
         for agent_id, agent in self.orchestrator.agents.items():
             task = Task(
@@ -38,7 +49,6 @@ class Runtime:
 
             if result.status == TaskStatus.completed:
                 console.print(f"[green]✓ Completed[/green] (confidence={result.confidence:.2f})")
-                # Feed output forward
                 current_context["previous_output"] = result.result.get("output", "")
             else:
                 console.print(f"[red]✗ Failed[/red]: {result.result}")
