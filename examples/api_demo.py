@@ -23,6 +23,12 @@ from vesper.llm import LLM
 from vesper.orchestrator import Orchestrator
 from vesper.runtime import Runtime
 from vesper.revenue import Account, QualificationFramework, RevenueSwarm
+from vesper.revenue.stripe_webhook import (
+    StripeSignatureError,
+    apply_stripe_event,
+    parse_event,
+    verify_stripe_signature,
+)
 
 try:
     from forge import SQLiteForgeService
@@ -47,7 +53,7 @@ async def launch_guard(request: Request, call_next):
         return JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
     window.append(now)
     _HITS[ip] = window
-    if request.method != "GET":
+    if request.method != "GET" and request.url.path != "/stripe/webhook":
         if not _API_KEY:
             return JSONResponse(
                 {"detail": "writes disabled until VESPER_API_KEY is configured"},
@@ -259,6 +265,21 @@ def request_discount(req: DiscountRequest):
     if not opp:
         raise HTTPException(404, "opportunity not found")
     return revenue.request_discount(opp, req.discount_pct)
+
+
+@app.post("/stripe/webhook")
+async def stripe_webhook(request: Request):
+    """Stripe calls this directly. Auth is the signature, not VESPER_API_KEY."""
+    secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    payload = await request.body()
+    try:
+        verify_stripe_signature(payload, request.headers.get("stripe-signature", ""), secret)
+        event = parse_event(payload)
+        return apply_stripe_event(revenue, event)
+    except StripeSignatureError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/revenue/opportunities/{opportunity_id}/close")
