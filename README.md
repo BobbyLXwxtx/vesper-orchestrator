@@ -103,6 +103,15 @@ What is **not** production: the FastAPI demo. Do not expose it to the internet. 
 - Public site: https://bobbylxwxtx.github.io/vesper-landing/ (Terms and Privacy linked)
 - Forge: sibling repo, local SQLite
 
+
+## Stripe webhook
+
+`POST /stripe/webhook` verifies `Stripe-Signature` with `STRIPE_WEBHOOK_SECRET`. It does not use `VESPER_API_KEY`.
+
+Checkout URLs include `client_reference_id=<opportunity_id>`. A `checkout.session.completed` event with `payment_status=paid` closes that opportunity. Anything else is ignored. The same Stripe event id is stored once.
+
+Point Stripe at a host you control. This demo is still not a public API.
+
 ## Tests
 
 ```bash
