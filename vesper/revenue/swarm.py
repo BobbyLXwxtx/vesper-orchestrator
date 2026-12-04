@@ -55,6 +55,7 @@ class RevenueSwarm:
         self.leads: Dict[str, Lead] = {}
         self.opportunities: Dict[str, Opportunity] = {}
         self._product_by_opp: Dict[str, str] = {}
+        self._stripe_events: set[str] = set()
         self.authority.register_playbook(
             "outreach",
             "Use only approved templates, objections, messaging, and positioning.",
@@ -82,6 +83,15 @@ class RevenueSwarm:
         self.leads = data["leads"]
         self.opportunities = data["opportunities"]
         self.bus.history = list(data["events"])
+        self._stripe_events = set(data.get("stripe_events") or [])
+
+    def stripe_event_seen(self, event_id: str) -> bool:
+        return event_id in self._stripe_events
+
+    def remember_stripe_event(self, event_id: str) -> None:
+        self._stripe_events.add(event_id)
+        if self.store:
+            self.store.save_stripe_event(event_id)
 
     def _persist_account(self, account: Account) -> None:
         self.accounts[account.account_id] = account
@@ -411,7 +421,12 @@ class RevenueSwarm:
         product = opportunity.product or self._product_by_opp.get(
             opportunity.opportunity_id, "vesper_pro"
         )
-        checkout_url = PRODUCT_CHECKOUT_URLS.get(product)
+        base = PRODUCT_CHECKOUT_URLS.get(product, "")
+        checkout_url = (
+            f"{base}{'&' if '?' in base else '?'}client_reference_id={opportunity.opportunity_id}"
+            if base
+            else ""
+        )
         if not paid:
             self._emit(
                 "checkout.required",
