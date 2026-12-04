@@ -33,6 +33,7 @@ def test_close_does_not_book_revenue_before_payment():
     opp = swarm.create_opportunity(lead, amount_cents=4900, product="vesper_pro")
     result = swarm.close_won(opp)
     assert result["status"] == "awaiting_payment"
-    assert result["checkout_url"] == "https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00"
+    assert result["checkout_url"].startswith("https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00?")
+    assert f"client_reference_id={opp.opportunity_id}" in result["checkout_url"]
     assert result["opportunity"]["stage"] != "closed_won"
     assert not any(e.topic == "deal.closed" for e in swarm.bus.history)
