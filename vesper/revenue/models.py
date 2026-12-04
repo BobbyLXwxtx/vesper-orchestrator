@@ -95,6 +95,7 @@ class Opportunity(BaseModel):
     win_probability: float = 0.0
     risk: float = 0.0
     discount_pct: float = 0.0
+    product: str = "vesper_pro"
     buying_committee: List[str] = Field(default_factory=list)
     close_plan: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
