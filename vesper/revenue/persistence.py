@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Optional
 
 from .models import Account, Contact, Lead, Opportunity, RevenueEvent
 
@@ -50,6 +51,9 @@ class SQLiteRevenueStore:
                     payload TEXT NOT NULL,
                     timestamp TEXT
                 );
+                CREATE TABLE IF NOT EXISTS stripe_events (
+                    event_id TEXT PRIMARY KEY
+                );
                 """
             )
 
@@ -93,7 +97,7 @@ class SQLiteRevenueStore:
                 ),
             )
 
-    def load_all(self) -> Dict[str, object]:
+    def load_all(self) -> Dict[str, dict]:
         with self._connect() as conn:
             accounts = {
                 r["account_id"]: Account.model_validate_json(r["payload"])
@@ -115,10 +119,19 @@ class SQLiteRevenueStore:
                 RevenueEvent.model_validate_json(r["payload"])
                 for r in conn.execute("SELECT * FROM events ORDER BY timestamp")
             ]
+            stripe_events = [r["event_id"] for r in conn.execute("SELECT event_id FROM stripe_events")]
         return {
             "accounts": accounts,
             "contacts": contacts,
             "leads": leads,
             "opportunities": opps,
             "events": events,
+            "stripe_events": stripe_events,
         }
+
+    def save_stripe_event(self, event_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO stripe_events(event_id) VALUES (?)",
+                (event_id,),
+            )
