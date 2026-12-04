@@ -8,9 +8,13 @@ Run:
 
 from __future__ import annotations
 
+import os
+import time
+from collections import defaultdict
 from typing import Dict, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from vesper.decision import DecisionAuthority
@@ -27,7 +31,41 @@ try:
 except ImportError:
     forge = None
 
-app = FastAPI(title="Vesper + Forge + Revenue API", version="0.4.0")
+app = FastAPI(title="Vesper + Forge + Revenue API", version="0.5.0")
+
+_API_KEY = os.getenv("VESPER_API_KEY", "")
+_HITS: dict[str, list[float]] = defaultdict(list)
+
+
+@app.middleware("http")
+async def launch_guard(request: Request, call_next):
+    """60 requests/minute per IP. Writes stay off until VESPER_API_KEY is set."""
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    window = [t for t in _HITS[ip] if now - t < 60]
+    if len(window) >= 60:
+        return JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
+    window.append(now)
+    _HITS[ip] = window
+    if request.method != "GET":
+        if not _API_KEY:
+            return JSONResponse(
+                {"detail": "writes disabled until VESPER_API_KEY is configured"},
+                status_code=503,
+            )
+        if request.headers.get("x-api-key") != _API_KEY:
+            return JSONResponse({"detail": "unauthorized"}, status_code=401)
+    return await call_next(request)
+
+
+@app.get("/health")
+def health():
+    return {
+        "ok": True,
+        "writes_enabled": bool(_API_KEY),
+        "hosted_runtime": False,
+        "service": "vesper",
+    }
 
 authority = DecisionAuthority()
 authority.set_objectives(["Generate revenue", "Minimize risk", "Ship fast"])
