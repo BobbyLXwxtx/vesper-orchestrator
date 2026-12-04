@@ -92,19 +92,16 @@ Products/templates outside the approved catalog are rejected.
 **Stripe Payment Link (live mode):**  
 https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00
 
-## Status (2026-11-29)
+## Launch scope (2026-12-03)
 
-- Core protocol & schemas: implemented
-- Confidence & Risk Threshold Engine (execution matrix): live
-- Dynamic confidence penalties + risk adjustments: live
-- Decision Authority 7-level hierarchy: live
-- **Revenue Swarm (lead → close, policy-gated): live**
-- Single-process orchestrator: working
-- Combined CLI + FastAPI demos with Forge + Revenue: live
-- Commercial pricing + **live** Stripe payment link: active
-- Public site: https://bobbylxwxtx.github.io/vesper-landing/
-- Forge (bonds, reputation, SQLite persistence): live in sibling repo
-- Live Stripe balance: $0 until first real checkout
+What is public tonight: the landing site, these repositories, and the Stripe Pro license checkout.
+
+What is **not** production: the FastAPI demo. Do not expose it to the internet. Writes stay disabled unless `VESPER_API_KEY` is set, and even then it is a single-process SQLite demo with no SLA.
+
+- Decision engine, revenue gates, and pytest CI: in repo
+- Deals are not marked closed-won until `paid=True` after a real Stripe charge
+- Public site: https://bobbylxwxtx.github.io/vesper-landing/ (Terms and Privacy linked)
+- Forge: sibling repo, local SQLite
 
 ## Tests
 
