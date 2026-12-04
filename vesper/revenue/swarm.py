@@ -408,7 +408,9 @@ class RevenueSwarm:
         Callers must not pass paid=True unless a real Stripe charge succeeded.
         The public API never sets paid=True.
         """
-        product = self._product_by_opp.get(opportunity.opportunity_id, "vesper_pro")
+        product = opportunity.product or self._product_by_opp.get(
+            opportunity.opportunity_id, "vesper_pro"
+        )
         checkout_url = PRODUCT_CHECKOUT_URLS.get(product)
         if not paid:
             self._emit(
