@@ -402,12 +402,33 @@ class RevenueSwarm:
             payload["status"] = "requires_approval"
         return payload
 
-    def close_won(self, opportunity: Opportunity) -> Dict[str, Any]:
-        """Mark closed-won and return live checkout URL when product has one."""
-        opportunity.stage = DealStage.closed_won
-        self._persist_opp(opportunity)
+    def close_won(self, opportunity: Opportunity, *, paid: bool = False) -> Dict[str, Any]:
+        """Return the live checkout URL. Mark closed-won only after payment is confirmed.
+
+        Callers must not pass paid=True unless a real Stripe charge succeeded.
+        The public API never sets paid=True.
+        """
         product = self._product_by_opp.get(opportunity.opportunity_id, "vesper_pro")
         checkout_url = PRODUCT_CHECKOUT_URLS.get(product)
+        if not paid:
+            self._emit(
+                "checkout.required",
+                {
+                    "opportunity_id": opportunity.opportunity_id,
+                    "amount_cents": opportunity.amount_cents,
+                    "product": product,
+                    "checkout_url": checkout_url,
+                },
+            )
+            return {
+                "status": "awaiting_payment",
+                "opportunity": opportunity.model_dump(mode="json"),
+                "product": product,
+                "checkout_url": checkout_url,
+                "note": "Revenue is not recognized until Stripe confirms payment.",
+            }
+        opportunity.stage = DealStage.closed_won
+        self._persist_opp(opportunity)
         self._emit(
             "deal.closed",
             {
@@ -419,10 +440,11 @@ class RevenueSwarm:
             },
         )
         return {
+            "status": "closed_won",
             "opportunity": opportunity.model_dump(mode="json"),
             "product": product,
             "checkout_url": checkout_url,
-            "note": "Complete live Stripe checkout to realize revenue; no simulated payments.",
+            "note": "Closed only after confirmed payment.",
         }
 
     def metrics(self) -> Dict[str, Any]:
