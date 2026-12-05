@@ -32,6 +32,12 @@ DEFAULT_CERT_HOSTS = (
     "api-m.sandbox.paypal.com",
 )
 
+PAID_EVENT_TYPES = {
+    "INVOICING.INVOICE.PAID",
+    "PAYMENT.CAPTURE.COMPLETED",
+    "CHECKOUT.ORDER.COMPLETED",
+}
+
 
 class PayPalSignatureError(ValueError):
     pass
@@ -160,3 +166,78 @@ def parse_event(payload: bytes) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("paypal event must be an object")
     return data
+
+
+def extract_opportunity_id(event: Dict[str, Any]) -> Optional[str]:
+    """Best-effort opportunity id from a PayPal webhook resource."""
+    resource = event.get("resource") or {}
+    if not isinstance(resource, dict):
+        return None
+
+    def from_mapping(obj: Any) -> Optional[str]:
+        if not isinstance(obj, dict):
+            return None
+        for key in ("opportunity_id", "custom_id", "customId", "custom"):
+            val = obj.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        return None
+
+    detail = resource.get("detail") if isinstance(resource.get("detail"), dict) else {}
+    for candidate in (
+        from_mapping(resource.get("metadata")),
+        from_mapping(detail),
+        from_mapping(detail.get("metadata") if isinstance(detail, dict) else None),
+        from_mapping(resource.get("supplementary_data")),
+        from_mapping(resource),
+    ):
+        if candidate:
+            return candidate
+
+    for unit in resource.get("purchase_units") or []:
+        if not isinstance(unit, dict):
+            continue
+        if isinstance(unit.get("custom_id"), str) and unit["custom_id"].strip():
+            return unit["custom_id"].strip()
+        found = from_mapping(unit)
+        if found:
+            return found
+    return None
+
+
+def apply_paypal_event(swarm: Any, event: Dict[str, Any]) -> Dict[str, Any]:
+    event_id = str(event.get("id") or "")
+    if not event_id:
+        raise ValueError("paypal event is missing id")
+    if swarm.paypal_event_seen(event_id):
+        return {"status": "duplicate", "event_id": event_id}
+
+    event_type = str(event.get("event_type") or event.get("type") or "")
+    if event_type not in PAID_EVENT_TYPES:
+        swarm.remember_paypal_event(event_id)
+        return {"status": "ignored", "event_id": event_id, "type": event_type}
+
+    opportunity_id = extract_opportunity_id(event)
+    opportunity = swarm.opportunities.get(opportunity_id) if opportunity_id else None
+    if opportunity is None:
+        swarm.remember_paypal_event(event_id)
+        return {
+            "status": "unmatched",
+            "event_id": event_id,
+            "opportunity_id": opportunity_id,
+            "type": event_type,
+        }
+
+    if getattr(opportunity.stage, "value", opportunity.stage) == "closed_won":
+        swarm.remember_paypal_event(event_id)
+        return {
+            "status": "already_closed",
+            "event_id": event_id,
+            "opportunity_id": opportunity_id,
+        }
+
+    result = swarm.close_won(opportunity, paid=True)
+    swarm.remember_paypal_event(event_id)
+    result["paypal_event_id"] = event_id
+    result["paypal_type"] = event_type
+    return result
