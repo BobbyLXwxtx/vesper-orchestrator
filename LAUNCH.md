@@ -4,22 +4,22 @@
 
 | Metric | Value |
 |--------|-------|
-| Build completion | ~75% |
-| Production readiness | ~60% |
-| Revenue-critical features | ~80% (Stripe + landing + webhook code) |
-| Launch decision | **READY WITH RISKS** for license sales; API host still required for webhooks |
+| Landing + Stripe Payment Link | **LIVE** |
+| Terms / Privacy | **LIVE** |
+| API production host | **NOT CONFIRMED** |
+| Launch decision | **READY WITH RISKS** |
 
-## P0 blockers
+## Verified
 
-1. Deploy API container to HTTPS host (Render/Fly/Railway)
-2. Set `VESPER_API_KEY`, Stripe live secrets
-3. Register Stripe webhook → `/stripe/webhook`
-4. Smoke: `/health`, authenticated write, webhook
+- https://bobbylxwxtx.github.io/vesper-landing/
+- CTA: https://buy.stripe.com/bJe5kEcfQ9qJdB0dmv3Je00
 
-## P2 backlog
+## P0 remaining
 
-Salesforce, LinkedIn automation, growth SQLite, marketing swarm polish
+1. Deploy API (Dockerfile)
+2. Stripe webhook → `/stripe/webhook`
+3. `./scripts/smoke_launch.sh` against API URL
 
-## Deploy
+## Sell today
 
-Docker: use root `Dockerfile`. Set env from `.env.example`. Health: `/health`.
+Payment Link + 20 outreaches. API host optional for first license sales.
