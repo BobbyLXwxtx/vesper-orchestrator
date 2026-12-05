@@ -1,7 +1,7 @@
 """Create a Stripe Checkout Session for one opportunity.
 
 Uses the REST API so the runtime does not depend on the Stripe SDK.
-If STRIPE_SECRET_KEY or STRIPE_PRICE_ID is unset, callers keep the payment link.
+If STRIPE_SECRET_KEY is unset, callers keep the payment link.
 """
 
 from __future__ import annotations
@@ -14,6 +14,9 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 SESSION_URL = "https://api.stripe.com/v1/checkout/sessions"
+
+# Public price id for Vesper Pro ($49/mo USD) — not a secret.
+DEFAULT_PRICE_ID = "price_1Uh9JdL83q6DGTNu8n0BRF0H"
 
 
 class CheckoutError(RuntimeError):
@@ -70,7 +73,11 @@ def create_checkout_session(
     poster: Optional[Callable[[str, str], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     secret = secret if secret is not None else os.getenv("STRIPE_SECRET_KEY", "")
-    price_id = price_id if price_id is not None else os.getenv("STRIPE_PRICE_ID", "")
+    price_id = (
+        price_id
+        if price_id is not None
+        else os.getenv("STRIPE_PRICE_ID", DEFAULT_PRICE_ID)
+    )
     success_url = success_url or os.getenv(
         "CHECKOUT_SUCCESS_URL",
         "https://bobbylxwxtx.github.io/vesper-landing/?checkout=success&session_id={CHECKOUT_SESSION_ID}",
@@ -79,8 +86,10 @@ def create_checkout_session(
         "CHECKOUT_CANCEL_URL",
         "https://bobbylxwxtx.github.io/vesper-landing/?checkout=cancel",
     )
-    if not secret or not price_id:
-        raise CheckoutError("STRIPE_SECRET_KEY and STRIPE_PRICE_ID are required")
+    if not secret:
+        raise CheckoutError("STRIPE_SECRET_KEY is required")
+    if not price_id:
+        raise CheckoutError("STRIPE_PRICE_ID is required")
     body = session_form(
         price_id=price_id,
         opportunity_id=opportunity_id,
