@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: pip install pytest pydantic
+        run: pip install pytest pydantic cryptography
       - name: Run tests
         run: PYTHONPATH=. pytest -q
         env:
