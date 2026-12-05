@@ -2,7 +2,7 @@
 Thin FastAPI surface that exposes Vesper Runtime + Forge + Revenue Swarm.
 
 Run:
-  pip install fastapi uvicorn
+  pip install fastapi uvicorn cryptography
   uvicorn examples.api_demo:app --reload
 """
 
@@ -24,6 +24,12 @@ from vesper.orchestrator import Orchestrator
 from vesper.runtime import Runtime
 from vesper.revenue import Account, QualificationFramework, RevenueSwarm
 from vesper.revenue.checkout_session import CheckoutError, create_checkout_session
+from vesper.revenue.paypal_webhook import (
+    PayPalSignatureError,
+    apply_paypal_event,
+    parse_event as parse_paypal_event,
+    verify_paypal_signature,
+)
 from vesper.revenue.stripe_webhook import (
     StripeSignatureError,
     apply_stripe_event,
@@ -38,7 +44,7 @@ try:
 except ImportError:
     forge = None
 
-app = FastAPI(title="Vesper + Forge + Revenue API", version="0.5.1")
+app = FastAPI(title="Vesper + Forge + Revenue API", version="0.6.0")
 
 _API_KEY = os.getenv("VESPER_API_KEY", "")
 _HITS: dict[str, list[float]] = defaultdict(list)
@@ -54,7 +60,10 @@ async def launch_guard(request: Request, call_next):
         return JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
     window.append(now)
     _HITS[ip] = window
-    if request.method != "GET" and request.url.path != "/stripe/webhook":
+    if request.method != "GET" and request.url.path not in (
+        "/stripe/webhook",
+        "/paypal/webhook",
+    ):
         if not _API_KEY:
             return JSONResponse(
                 {"detail": "writes disabled until VESPER_API_KEY is configured"},
@@ -73,6 +82,8 @@ def health():
         "hosted_runtime": False,
         "service": "vesper",
         "checkout_sessions": bool(os.getenv("STRIPE_SECRET_KEY")),
+        "stripe_webhooks": bool(os.getenv("STRIPE_WEBHOOK_SECRET")),
+        "paypal_webhooks": bool(os.getenv("PAYPAL_WEBHOOK_ID")),
     }
 
 
@@ -298,6 +309,22 @@ async def stripe_webhook(request: Request):
         event = parse_event(payload)
         return apply_stripe_event(revenue, event)
     except StripeSignatureError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/paypal/webhook")
+async def paypal_webhook(request: Request):
+    """PayPal calls this directly. Auth is CRC32+RSA signature, not VESPER_API_KEY."""
+    webhook_id = os.getenv("PAYPAL_WEBHOOK_ID", "")
+    payload = await request.body()
+    headers = {k: v for k, v in request.headers.items()}
+    try:
+        verify_paypal_signature(payload, headers, webhook_id)
+        event = parse_paypal_event(payload)
+        return apply_paypal_event(revenue, event)
+    except PayPalSignatureError as exc:
         raise HTTPException(400, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
