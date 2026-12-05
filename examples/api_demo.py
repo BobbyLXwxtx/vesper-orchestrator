@@ -267,6 +267,24 @@ def request_discount(req: DiscountRequest):
     return revenue.request_discount(opp, req.discount_pct)
 
 
+@app.post("/revenue/opportunities/{opportunity_id}/checkout")
+def start_checkout(opportunity_id: str):
+    """Checkout Session when Stripe keys exist. Otherwise the existing payment link."""
+    opp = revenue.opportunities.get(opportunity_id)
+    if not opp:
+        raise HTTPException(404, "opportunity not found")
+    link = revenue.close_won(opp)
+    if not os.getenv("STRIPE_SECRET_KEY") or not os.getenv("STRIPE_PRICE_ID"):
+        return link
+    try:
+        session = create_checkout_session(opportunity_id=opportunity_id)
+    except CheckoutError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    session["status"] = "awaiting_payment"
+    session["fallback_url"] = link["checkout_url"]
+    return session
+
+
 @app.post("/stripe/webhook")
 async def stripe_webhook(request: Request):
     """Stripe calls this directly. Auth is the signature, not VESPER_API_KEY."""
