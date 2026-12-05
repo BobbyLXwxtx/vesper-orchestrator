@@ -54,6 +54,9 @@ class SQLiteRevenueStore:
                 CREATE TABLE IF NOT EXISTS stripe_events (
                     event_id TEXT PRIMARY KEY
                 );
+                CREATE TABLE IF NOT EXISTS paypal_events (
+                    event_id TEXT PRIMARY KEY
+                );
                 """
             )
 
@@ -120,6 +123,7 @@ class SQLiteRevenueStore:
                 for r in conn.execute("SELECT * FROM events ORDER BY timestamp")
             ]
             stripe_events = [r["event_id"] for r in conn.execute("SELECT event_id FROM stripe_events")]
+            paypal_events = [r["event_id"] for r in conn.execute("SELECT event_id FROM paypal_events")]
         return {
             "accounts": accounts,
             "contacts": contacts,
@@ -127,11 +131,19 @@ class SQLiteRevenueStore:
             "opportunities": opps,
             "events": events,
             "stripe_events": stripe_events,
+            "paypal_events": paypal_events,
         }
 
     def save_stripe_event(self, event_id: str) -> None:
         with self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO stripe_events(event_id) VALUES (?)",
+                (event_id,),
+            )
+
+    def save_paypal_event(self, event_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO paypal_events(event_id) VALUES (?)",
                 (event_id,),
             )

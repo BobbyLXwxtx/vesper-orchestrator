@@ -119,3 +119,51 @@ def test_disallowed_cert_host_without_injected_pem():
     }
     with pytest.raises(PayPalSignatureError, match="not allowed"):
         verify_paypal_signature(b"{}", headers, "WH-1")
+
+
+def test_apply_paypal_paid_closes_opportunity():
+    from vesper.decision import DecisionAuthority
+    from vesper.revenue import Account, RevenueSwarm
+    from vesper.revenue.paypal_webhook import apply_paypal_event
+
+    swarm = RevenueSwarm(authority=DecisionAuthority())
+    account = Account(name="Acme")
+    lead = swarm.create_lead(account, signals={"growth": 90, "funding": 80, "tech_fit": 90})
+    swarm.qualify(lead, budget=True, score=90)
+    opp = swarm.create_opportunity(lead, amount_cents=4900)
+    event = {
+        "id": "WH-PAYPAL-1",
+        "event_type": "INVOICING.INVOICE.PAID",
+        "resource": {
+            "id": "INV2-TEST",
+            "metadata": {"opportunity_id": opp.opportunity_id},
+            "status": "PAID",
+        },
+    }
+    result = apply_paypal_event(swarm, event)
+    assert result["status"] == "closed_won"
+    assert swarm.opportunities[opp.opportunity_id].stage.value == "closed_won"
+    again = apply_paypal_event(swarm, event)
+    assert again["status"] == "duplicate"
+
+
+def test_apply_unmatched_and_ignored():
+    from vesper.decision import DecisionAuthority
+    from vesper.revenue import RevenueSwarm
+    from vesper.revenue.paypal_webhook import apply_paypal_event
+
+    swarm = RevenueSwarm(authority=DecisionAuthority())
+    ignored = apply_paypal_event(
+        swarm,
+        {"id": "WH-IGN", "event_type": "INVOICING.INVOICE.CREATED", "resource": {}},
+    )
+    assert ignored["status"] == "ignored"
+    unmatched = apply_paypal_event(
+        swarm,
+        {
+            "id": "WH-MISS",
+            "event_type": "INVOICING.INVOICE.PAID",
+            "resource": {"metadata": {"opportunity_id": "OPP-missing"}},
+        },
+    )
+    assert unmatched["status"] == "unmatched"
