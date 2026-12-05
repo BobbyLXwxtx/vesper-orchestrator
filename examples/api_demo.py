@@ -23,6 +23,7 @@ from vesper.llm import LLM
 from vesper.orchestrator import Orchestrator
 from vesper.runtime import Runtime
 from vesper.revenue import Account, QualificationFramework, RevenueSwarm
+from vesper.revenue.checkout_session import CheckoutError, create_checkout_session
 from vesper.revenue.stripe_webhook import (
     StripeSignatureError,
     apply_stripe_event,
@@ -37,7 +38,7 @@ try:
 except ImportError:
     forge = None
 
-app = FastAPI(title="Vesper + Forge + Revenue API", version="0.5.0")
+app = FastAPI(title="Vesper + Forge + Revenue API", version="0.5.1")
 
 _API_KEY = os.getenv("VESPER_API_KEY", "")
 _HITS: dict[str, list[float]] = defaultdict(list)
@@ -71,7 +72,9 @@ def health():
         "writes_enabled": bool(_API_KEY),
         "hosted_runtime": False,
         "service": "vesper",
+        "checkout_sessions": bool(os.getenv("STRIPE_SECRET_KEY")),
     }
+
 
 authority = DecisionAuthority()
 authority.set_objectives(["Generate revenue", "Minimize risk", "Ship fast"])
@@ -269,12 +272,12 @@ def request_discount(req: DiscountRequest):
 
 @app.post("/revenue/opportunities/{opportunity_id}/checkout")
 def start_checkout(opportunity_id: str):
-    """Checkout Session when Stripe keys exist. Otherwise the existing payment link."""
+    """Checkout Session when STRIPE_SECRET_KEY is set. Otherwise the payment link."""
     opp = revenue.opportunities.get(opportunity_id)
     if not opp:
         raise HTTPException(404, "opportunity not found")
     link = revenue.close_won(opp)
-    if not os.getenv("STRIPE_SECRET_KEY") or not os.getenv("STRIPE_PRICE_ID"):
+    if not os.getenv("STRIPE_SECRET_KEY"):
         return link
     try:
         session = create_checkout_session(opportunity_id=opportunity_id)
