@@ -81,7 +81,7 @@ class QualificationResult(BaseModel):
     qualification_score: float
     budget: bool = False
     timeline_days: Optional[int] = None
-    status: str = "mql"  # mql | sql | disqualified
+    status: str = "mql"
     notes: str = ""
 
 
@@ -99,6 +99,10 @@ class Opportunity(BaseModel):
     buying_committee: List[str] = Field(default_factory=list)
     close_plan: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    owner: str = "founder"
+    next_step: str = ""
+    lost_reason: str = ""
 
 
 class DealRisk(BaseModel):
@@ -109,6 +113,35 @@ class DealRisk(BaseModel):
     procurement_risk: float = 0.0
     total: float = 0.0
     win_probability: float = 0.0
+
+
+class PipelineTransition(BaseModel):
+    transition_id: str = Field(default_factory=lambda: f"TR-{uuid4().hex[:8]}")
+    opportunity_id: str
+    from_stage: DealStage
+    to_stage: DealStage
+    reason: str = ""
+    actor: str = "system"
+    amount_cents: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class PipelineStageBucket(BaseModel):
+    stage: DealStage
+    count: int = 0
+    amount_cents: int = 0
+    opportunity_ids: List[str] = Field(default_factory=list)
+
+
+class PipelineSnapshot(BaseModel):
+    generated_at: datetime = Field(default_factory=datetime.utcnow)
+    stages: List[PipelineStageBucket] = Field(default_factory=list)
+    total_open_cents: int = 0
+    total_open_deals: int = 0
+    weighted_pipeline_cents: int = 0
+    closed_won_cents: int = 0
+    closed_lost_count: int = 0
+    transitions_recorded: int = 0
 
 
 class RevenueEvent(BaseModel):
@@ -124,4 +157,4 @@ class StageGateDecision(BaseModel):
     risk: float
     auto: bool
     reason: str
-    recommendation: str  # execute | escalate | reject
+    recommendation: str
