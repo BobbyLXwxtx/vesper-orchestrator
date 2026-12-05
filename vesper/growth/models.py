@@ -96,3 +96,40 @@ class GrowthMetrics(BaseModel):
     prospects: int = 0
     outreach_drafts: int = 0
     leads_handed_off: int = 0
+
+
+class SequenceStatus(str, Enum):
+    draft = "draft"
+    active = "active"
+    paused = "paused"
+    completed = "completed"
+    cancelled = "cancelled"
+
+
+class SequenceStepStatus(str, Enum):
+    pending = "pending"
+    due = "due"
+    sent = "sent"
+    skipped = "skipped"
+    failed = "failed"
+
+
+class SequenceStep(BaseModel):
+    step_id: str = Field(default_factory=lambda: str(uuid4()))
+    order: int = 0
+    delay_days: int = 0
+    subject: str
+    body: str
+    status: SequenceStepStatus = SequenceStepStatus.pending
+    due_at: Optional[datetime] = None
+    sent_at: Optional[datetime] = None
+
+
+class EmailSequence(BaseModel):
+    sequence_id: str = Field(default_factory=lambda: str(uuid4()))
+    prospect_id: str
+    name: str = "default_outreach"
+    status: SequenceStatus = SequenceStatus.draft
+    steps: List[SequenceStep] = Field(default_factory=list)
+    unsubscribe_token: str = Field(default_factory=lambda: str(uuid4()))
+    created_at: datetime = Field(default_factory=datetime.utcnow)
