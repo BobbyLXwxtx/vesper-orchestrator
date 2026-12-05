@@ -5,11 +5,15 @@ from .models import (
     ContentKind,
     ContentPiece,
     ContentStatus,
+    EmailSequence,
     GrowthMetrics,
     NicheInsight,
     OutreachMessage,
     Prospect,
+    SequenceStatus,
+    SequenceStep,
 )
+from .sequences import SEQUENCE_TEMPLATES, build_sequence_for_prospect
 from .swarm import GrowthSwarm
 
 __all__ = [
@@ -17,9 +21,14 @@ __all__ = [
     "ContentKind",
     "ContentPiece",
     "ContentStatus",
+    "EmailSequence",
     "GrowthMetrics",
     "GrowthSwarm",
     "NicheInsight",
     "OutreachMessage",
     "Prospect",
+    "SEQUENCE_TEMPLATES",
+    "SequenceStatus",
+    "SequenceStep",
+    "build_sequence_for_prospect",
 ]
