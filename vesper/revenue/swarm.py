@@ -57,6 +57,7 @@ class RevenueSwarm:
         self.opportunities: Dict[str, Opportunity] = {}
         self._product_by_opp: Dict[str, str] = {}
         self._stripe_events: set[str] = set()
+        self._paypal_events: set[str] = set()
         self.authority.register_playbook(
             "outreach",
             "Use only approved templates, objections, messaging, and positioning.",
@@ -85,6 +86,7 @@ class RevenueSwarm:
         self.opportunities = data["opportunities"]
         self.bus.history = list(data["events"])
         self._stripe_events = set(data.get("stripe_events") or [])
+        self._paypal_events = set(data.get("paypal_events") or [])
 
     def stripe_event_seen(self, event_id: str) -> bool:
         return event_id in self._stripe_events
@@ -93,6 +95,14 @@ class RevenueSwarm:
         self._stripe_events.add(event_id)
         if self.store:
             self.store.save_stripe_event(event_id)
+
+    def paypal_event_seen(self, event_id: str) -> bool:
+        return event_id in self._paypal_events
+
+    def remember_paypal_event(self, event_id: str) -> None:
+        self._paypal_events.add(event_id)
+        if self.store:
+            self.store.save_paypal_event(event_id)
 
     def _persist_account(self, account: Account) -> None:
         self.accounts[account.account_id] = account
